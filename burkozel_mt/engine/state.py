@@ -23,21 +23,23 @@ class DealState:
 
     - face_up_trump:
         Public indicator card showing the trump suit.
-        We implement it as a *peek* into the stock's top card: the card
-        remains inside `stock` and may later be drawn into a player's hand.
+        We peek the top card of the stock, then place it just above the
+        hidden trump so it stays visible and will be drawn second-to-last.
 
     - hidden_trump:
         The bottom card of the stock (index 0) at the start of the deal.
-        This card will naturally be the **last** card drawn from the stock
-        because we always draw from the top (end of list).
+        This card remains face-down until the very end and is the **last**
+        card drawn from the stock because we always draw from the top
+        (end of list).
 
     - forced_combo_*:
-        Per-seat "forced combo" state. When a player wins a trick and, after
-        refilling their hand, their **hand** contains any valid 4-card combo
-        (Bura, Molodka, 4 ends, Moscow), the best combo (by priority) is stored
-        for that seat. The next time that seat is on lead, `legal_leads` will
-        restrict them to **only** that combo lead. After they actually lead
-        those exact cards, the forced combo is cleared for that seat.
+        Per-seat "forced combo" state. After key hand changes (initial deal or
+        a trick resolution/refill), every player's hand is scanned for the best
+        valid 4-card combo (Bura, Molodka, 4 ends, Moscow). If one exists,
+        it is stored for that seat. The strongest available combo (by priority)
+        immediately takes the lead, forcing that seat to play the combo even if
+        turn order would normally pick a different leader. After they actually
+        lead those exact cards, the forced combo is cleared.
     """
 
     num_players: int
@@ -150,9 +152,8 @@ def init_new_deal(match: MatchState, rng: random.Random) -> DealState:
     4. Deal 4 cards to each player one card at a time in rounds,
        starting from the leader and going clockwise.
     5. From the remaining stock:
-       - The trump suit is defined by the **top** card of the stock
-         (we *peek* it as `face_up_trump`, but leave it in the stock so it can
-          later be drawn into a hand).
+       - Peek the **top** card to define the trump suit, then tuck that card
+         immediately above the hidden trump so it will be drawn second-to-last.
        - The **bottom** card of the stock is designated as the hidden trump
          (stored in `hidden_trump`). Since we always draw from the top
          (end of list), this bottom card will naturally be the last card drawn.
@@ -196,8 +197,9 @@ def init_new_deal(match: MatchState, rng: random.Random) -> DealState:
     stock = deck  # reuse list; convention: top card at stock[-1]
 
     # 5. Determine trump info.
-    face_up_trump = stock[-1]       # peek the top; remains in stock
-    hidden_trump = stock[0]         # bottom card, last to be drawn
+    hidden_trump = stock[0]             # bottom card, last to be drawn
+    face_up_trump = stock.pop()         # peek the top card
+    stock.insert(1, face_up_trump)      # place it just above the hidden card so it is drawn second-to-last
     trump_suit = face_up_trump.suit
 
     deal_state = DealState(
@@ -229,4 +231,3 @@ def clone_deal_state(ds: DealState) -> DealState:
     the original.
     """
     return copy.deepcopy(ds)
-

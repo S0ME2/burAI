@@ -70,9 +70,24 @@ def draw_one_from_stock(ds: DealState) -> Optional[Card]:
     if card is None:
         return None
 
-    # Check whether this is the hidden trump being drawn.
-    if ds.hidden_trump is not None and not ds.hidden_trump_revealed:
-        if card == ds.hidden_trump:
+    # Check whether we drew one of the special trump indicator cards.
+    if ds.hidden_trump is not None:
+        # If the visible face-up card was drawn before the hidden trump,
+        # promote the hidden trump to be the new visible indicator and
+        # immediately update the trump suit.
+        if (
+            not ds.hidden_trump_revealed
+            and ds.face_up_trump is not None
+            and card == ds.face_up_trump
+        ):
+            ds.face_up_trump = ds.hidden_trump
+            ds.trump_suit = ds.face_up_trump.suit
+
+        # Drawing the hidden trump reveals it and fixes the trump suit to
+        # that card for the remainder of the deal.
+        if not ds.hidden_trump_revealed and card == ds.hidden_trump:
             ds.hidden_trump_revealed = True
+            ds.face_up_trump = card
+            ds.trump_suit = card.suit
 
     return card

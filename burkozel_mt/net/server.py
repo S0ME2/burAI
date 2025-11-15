@@ -132,6 +132,24 @@ class GameServer:
             except Exception:
                 pass
 
+    async def _send_observations(
+        self,
+        ds: DealState,
+        match: MatchState,
+        legal_payloads: Optional[Dict[int, List[dict]]] = None,
+    ) -> None:
+        """
+        Send the current observation to every player. Seats not present in
+        `legal_payloads` receive an empty list, which clients interpret as
+        "wait for others".
+        """
+        payloads = legal_payloads or {}
+        for seat in range(ds.num_players):
+            obs = observe_deal_state(ds, match, seat)
+            legal = payloads.get(seat, [])
+            msg = make_observation_message(obs, legal)
+            await self._send_to_seat(seat, msg)
+
     async def _handle_client(self, websocket: WebSocketServerProtocol) -> None:
         seat: Optional[int] = None
         role: Optional[str] = None
@@ -306,6 +324,10 @@ class GameServer:
             )
         )
 
+        # Send an initial observation to all seats so everyone can see
+        # their starting hands before any action is taken.
+        await self._send_observations(ds, match)
+
         while not is_deal_over(ds):
             # Decide whose turn it is according to engine state.
             if ds.defender_idx is None:
@@ -321,7 +343,27 @@ class GameServer:
                     )
                     break
 
-                obs = observe_deal_state(ds, match, seat)
+                # Forced combo auto-play: if this seat has a forced combo and
+                # there is only one legal action (the forced combo), play it
+                # immediately without prompting the user.
+                forced_name = None
+                if (
+                    ds.forced_combo_name_by_seat
+                    and seat < len(ds.forced_combo_name_by_seat)
+                ):
+                    forced_name = ds.forced_combo_name_by_seat[seat]
+
+                if (
+                    forced_name
+                    and len(legal) == 1
+                    and legal[0].combo_name == forced_name
+                ):
+                    chosen = legal[0]
+                    apply_lead(ds, seat, chosen)
+                    await self._broadcast_lead_info(seat, chosen)
+                    await self._send_observations(ds, match)
+                    continue
+
                 action_id_map: Dict[str, LeadAction] = {}
                 legal_payload: List[dict] = []
 
@@ -330,8 +372,11 @@ class GameServer:
                     action_id_map[aid] = act
                     legal_payload.append(serialize_lead_action(act, aid))
 
-                obs_msg = make_observation_message(obs, legal_payload)
-                await self._send_to_seat(seat, obs_msg)
+                await self._send_observations(
+                    ds,
+                    match,
+                    legal_payloads={seat: legal_payload},
+                )
 
                 choice_id = await self._wait_for_action(
                     seat, list(action_id_map.keys())
@@ -340,6 +385,7 @@ class GameServer:
 
                 apply_lead(ds, seat, chosen)
                 await self._broadcast_lead_info(seat, chosen)
+                await self._send_observations(ds, match)
 
             else:
                 # Defender's turn.
@@ -364,7 +410,6 @@ class GameServer:
                     )
                     break
 
-                obs = observe_deal_state(ds, match, seat)
                 action_id_map: Dict[str, DefenseAction] = {}
                 legal_payload: List[dict] = []
 
@@ -373,8 +418,11 @@ class GameServer:
                     action_id_map[aid] = act
                     legal_payload.append(serialize_defense_action(act, aid))
 
-                obs_msg = make_observation_message(obs, legal_payload)
-                await self._send_to_seat(seat, obs_msg)
+                await self._send_observations(
+                    ds,
+                    match,
+                    legal_payloads={seat: legal_payload},
+                )
 
                 choice_id = await self._wait_for_action(
                     seat, list(action_id_map.keys())
@@ -383,6 +431,7 @@ class GameServer:
 
                 apply_defense(ds, seat, chosen)
                 await self._broadcast_defense_info(seat, chosen)
+                await self._send_observations(ds, match)
 
         # Deal is over: compute and broadcast scoring.
         points = [total_points(p.tricks) for p in ds.players]

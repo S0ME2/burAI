@@ -370,6 +370,20 @@ async def _handle_leader_observation(
     - Menu: Lead cards / Cancel (reprint state).
     - For Lead cards, go through manual selection.
     """
+    lead_actions = [a for a in legal_actions if a.get("kind") == "lead"]
+    if len(lead_actions) == 0:
+        _print_observation(obs)
+        print("No legal lead actions were provided by the server.")
+        return
+    if len(lead_actions) == 1:
+        _print_observation(obs)
+        chosen = lead_actions[0]
+        print("Only one legal lead available. Auto-playing:", _describe_action(chosen))
+        action_id = str(chosen.get("id", ""))
+        msg = make_action_choice_message(action_id)
+        await ws.send(encode_message(msg))
+        return
+
     while True:
         _print_observation(obs)
 
@@ -611,8 +625,13 @@ async def _handle_observation(ws, payload: JSONDict) -> None:
     obs = payload["observation"]
     legal_actions = payload.get("legal_actions", [])
 
-    if not isinstance(legal_actions, list) or not legal_actions:
+    if not isinstance(legal_actions, list):
         print("No legal actions available (server error?).")
+        return
+
+    if not legal_actions:
+        _print_observation(obs)
+        print("Waiting for other players to act...")
         return
 
     seat = obs["seat"]
@@ -739,4 +758,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

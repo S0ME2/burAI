@@ -14,6 +14,7 @@ from .trick import (
     validate_defense_beat,
     validate_defense_throw,
     resolve_trick,
+    recompute_forced_combos,
 )
 
 
@@ -57,7 +58,11 @@ def deal_initial(match: MatchState, rng: random.Random) -> DealState:
     Thin wrapper around `init_new_deal` from state.py, kept here for a
     clearer engine-level API.
     """
-    return init_new_deal(match, rng)
+    ds = init_new_deal(match, rng)
+    # Initial hands might already contain combos (e.g., an opening Bura), so
+    # precompute forced-combo state before the first lead.
+    recompute_forced_combos(ds)
+    return ds
 
 
 # ---------------------------------------------------------------------------
@@ -355,4 +360,3 @@ def finalize_deal(ds: DealState, match: MatchState) -> None:
 
     for i in range(num_players):
         match.penalties[i] += seat_penalties[i]
-

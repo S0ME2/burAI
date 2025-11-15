@@ -288,6 +288,69 @@ def _best_combo_in_hand(cards: List[Card], trump: str) -> Optional[tuple[str, Li
     return best_name, best_cards
 
 
+def _strongest_forced_combo_seat(ds: DealState) -> Optional[int]:
+    """
+    Determine which seat currently holds the strongest forced combo.
+
+    Tiebreaker: if multiple seats share the same combo priority, prefer the
+    current leader (to avoid unnecessary seat churn). Otherwise, return the
+    first seat with the best priority.
+    """
+    if not ds.forced_combo_name_by_seat:
+        return None
+
+    best_idx = len(PRIORITY_ORDER)
+    best_seats: List[int] = []
+
+    for seat, name in enumerate(ds.forced_combo_name_by_seat):
+        if not name:
+            continue
+        idx = _priority_index(name)
+        if idx < best_idx:
+            best_idx = idx
+            best_seats = [seat]
+        elif idx == best_idx:
+            best_seats.append(seat)
+
+    if not best_seats:
+        return None
+    if ds.leader_idx in best_seats:
+        return ds.leader_idx
+    return best_seats[0]
+
+
+def recompute_forced_combos(ds: DealState) -> None:
+    """
+    Refresh forced-combo state for every seat based on the current hands.
+
+    This should be called after any event that changes hands globally
+    (initial deal, trick resolution/refill) so that the next leader
+    is forced to play the strongest available combo in their hand.
+    """
+    if not ds.forced_combo_cards_by_seat or len(ds.forced_combo_cards_by_seat) != ds.num_players:
+        ds.forced_combo_cards_by_seat = [None for _ in range(ds.num_players)]
+    if not ds.forced_combo_name_by_seat or len(ds.forced_combo_name_by_seat) != ds.num_players:
+        ds.forced_combo_name_by_seat = [None for _ in range(ds.num_players)]
+
+    for seat, player in enumerate(ds.players):
+        combo_info = _best_combo_in_hand(player.hand, ds.trump_suit)
+        if combo_info is None:
+            ds.forced_combo_cards_by_seat[seat] = None
+            ds.forced_combo_name_by_seat[seat] = None
+            continue
+        combo_name, combo_cards = combo_info
+        ds.forced_combo_cards_by_seat[seat] = list(combo_cards)
+        ds.forced_combo_name_by_seat[seat] = combo_name
+
+    # If any seat holds a forced combo, that seat should immediately become
+    # the leader according to combo priority. This causes the combo to fire
+    # automatically even if it wasn't originally their turn.
+    best_seat = _strongest_forced_combo_seat(ds)
+    if best_seat is not None:
+        ds.leader_idx = best_seat
+        ds.defender_idx = None
+
+
 def resolve_trick(
     ds: DealState,
     leader_idx: int,
@@ -324,10 +387,8 @@ def resolve_trick(
        their trick_count.
     6. Set `ds.leader_idx = taker` and `ds.defender_idx = None`.
     7. Refill hands from stock, starting from taker and going clockwise.
-    8. After refilling, recompute the best 4-card combo (if any) in the taker's
-       HAND and store it as a forced combo for that seat.
-       - If a combo exists, it is forced as the next time this seat leads.
-       - If no combo exists, any previous forced combo for that seat is cleared.
+    8. After refilling, recompute the best 4-card combo (if any) in each seat's
+       hand and update the forced-combo state accordingly.
     9. If all hands are empty and stock is empty, mark `ds.finished = True`.
     10. Clear `ds.current_trick` and `ds.current_lead_cards`.
 
@@ -380,23 +441,9 @@ def resolve_trick(
     # 7. Refill hands from stock.
     _refill_hands_after_trick(ds, taker_idx)
 
-    # 8. Forced-combo logic: recompute best combo in taker's HAND only.
-    #    We do NOT use trick piles here; the forced combo must be composed of
-    #    cards that the player currently holds and can actually lead.
-    if not ds.forced_combo_cards_by_seat or len(ds.forced_combo_cards_by_seat) != ds.num_players:
-        ds.forced_combo_cards_by_seat = [None for _ in range(ds.num_players)]
-    if not ds.forced_combo_name_by_seat or len(ds.forced_combo_name_by_seat) != ds.num_players:
-        ds.forced_combo_name_by_seat = [None for _ in range(ds.num_players)]
-
-    combo_info = _best_combo_in_hand(taker.hand, ds.trump_suit)
-    if combo_info is not None:
-        combo_name, combo_cards = combo_info
-        ds.forced_combo_cards_by_seat[taker_idx] = list(combo_cards)
-        ds.forced_combo_name_by_seat[taker_idx] = combo_name
-    else:
-        # No combo available in hand -> clear any previous forced combo for this seat.
-        ds.forced_combo_cards_by_seat[taker_idx] = None
-        ds.forced_combo_name_by_seat[taker_idx] = None
+    # 8. Forced-combo logic: recompute combo requirements for all seats now that
+    #    hands have potentially changed due to the refill.
+    recompute_forced_combos(ds)
 
     # 9. Check if deal is finished.
     if not ds.stock and _all_hands_empty(ds):
@@ -407,4 +454,3 @@ def resolve_trick(
     ds.current_lead_cards.clear()
 
     return taker_idx
-
