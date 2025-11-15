@@ -16,6 +16,10 @@ from ..engine.card import parse_card_code, sort_cards, format_card
 
 JSONDict = Dict[str, Any]
 
+SUIT_ORDER: tuple[str, ...] = ("S", "H", "C", "D")
+RANK_ORDER: tuple[str, ...] = ("6", "7", "8", "9", "T", "J", "Q", "K", "A")
+RANK_INDEX = {rank: idx for idx, rank in enumerate(RANK_ORDER)}
+
 
 # ---------------------------------------------------------------------------
 # Generic input helpers
@@ -196,10 +200,9 @@ def _print_observation(obs: JSONDict) -> None:
     print(f"Seat {seat} / {num_players} players  |  Team mode: {team_mode}")
     print("------------------------------------------------------------")
     print(f"Your hand       : {' '.join(hand) if hand else '(empty)'}")
-    print(
-        f"Your tricks     : {own_trick_count} tricks, "
-        f"cards: {' '.join(own_tricks) if own_tricks else '(none)'}"
-    )
+    summary = _summarize_known_tricks(own_tricks)
+    print(f"Your tricks     : {own_trick_count} tricks")
+    print(f"Cards: {summary}")
     print(
         f"Trump suit      : {trump_suit}  |  "
         f"Face-up trump: {face_up_trump or '-'}  |  "
@@ -217,6 +220,30 @@ def _print_observation(obs: JSONDict) -> None:
     )
     print(f"Deal finished   : {deal_finished}")
     print("============================================================\n")
+
+
+def _summarize_known_tricks(trick_cards: List[str]) -> str:
+    buckets: Dict[str, List[str]] = {suit: [] for suit in SUIT_ORDER}
+    for code in trick_cards:
+        try:
+            card = parse_card_code(code)
+        except ValueError:
+            # Ignore malformed codes to keep the UI resilient.
+            continue
+        buckets[card.suit].append(card.rank)
+
+    parts: List[str] = []
+    for suit in SUIT_ORDER:
+        ranks = buckets[suit]
+        if ranks:
+            sorted_ranks = ' '.join(
+                sorted(ranks, key=lambda r: RANK_INDEX.get(r, len(RANK_ORDER)))
+            )
+        else:
+            sorted_ranks = ""
+        parts.append(f"{suit} ({sorted_ranks})")
+
+    return ' '.join(parts)
 
 
 def _print_hand_with_indices(hand: List[str]) -> None:

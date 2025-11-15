@@ -351,6 +351,44 @@ def recompute_forced_combos(ds: DealState) -> None:
         ds.defender_idx = None
 
 
+def _ensure_known_card_lists(ds: DealState) -> None:
+    if not ds.known_cards_by_seat or len(ds.known_cards_by_seat) != ds.num_players:
+        ds.known_cards_by_seat = [[] for _ in range(ds.num_players)]
+
+
+def _add_known_cards(ds: DealState, seat: int, cards: List[Card]) -> None:
+    _ensure_known_card_lists(ds)
+    known_list = ds.known_cards_by_seat[seat]
+    known_set = set(known_list)
+    for card in cards:
+        if card not in known_set:
+            known_list.append(card)
+            known_set.add(card)
+
+
+def _record_known_cards(
+    ds: DealState,
+    leader_idx: int,
+    defender_idx: int,
+    defense_mode: DefenseMode,
+    leader_cards: List[Card],
+    defense_cards: List[Card],
+) -> None:
+    """
+    Update per-seat knowledge after a trick resolves according to visibility rules.
+    """
+    # Leader always knows the cards they played.
+    _add_known_cards(ds, leader_idx, leader_cards)
+    # Leader also sees defender's cards only if the defender BEAT.
+    if defense_mode == "BEAT":
+        _add_known_cards(ds, leader_idx, defense_cards)
+
+    # Defender always knows their own cards.
+    _add_known_cards(ds, defender_idx, defense_cards)
+    # Defender always sees the leader's cards (they were led face-up).
+    _add_known_cards(ds, defender_idx, leader_cards)
+
+
 def resolve_trick(
     ds: DealState,
     leader_idx: int,
@@ -433,6 +471,14 @@ def resolve_trick(
 
     # 5. Award all trick cards to taker.
     taker.take_trick(ds.current_trick)
+    _record_known_cards(
+        ds=ds,
+        leader_idx=leader_idx,
+        defender_idx=defender_idx,
+        defense_mode=defense_mode,
+        leader_cards=list(ds.current_lead_cards),
+        defense_cards=list(defense_cards),
+    )
 
     # 6. Update leader/defender for next trick.
     ds.leader_idx = taker_idx

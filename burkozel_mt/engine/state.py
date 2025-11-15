@@ -40,6 +40,12 @@ class DealState:
         immediately takes the lead, forcing that seat to play the combo even if
         turn order would normally pick a different leader. After they actually
         lead those exact cards, the forced combo is cleared.
+
+    - known_cards_by_seat:
+        Per-seat record of which cards have definitively left play from the
+        perspective of that seat. A card becomes known once the seat either
+        played it themselves or saw an opponent reveal it (e.g., by beating
+        their lead). Cards thrown face-down by opponents remain unknown.
     """
 
     num_players: int
@@ -64,6 +70,7 @@ class DealState:
     # Forced combo state, per seat; indices correspond to seat indices 0..num_players-1.
     forced_combo_cards_by_seat: List[Optional[List[Card]]] = field(default_factory=list)
     forced_combo_name_by_seat: List[Optional[str]] = field(default_factory=list)
+    known_cards_by_seat: List[List[Card]] = field(default_factory=list)
 
 
 @dataclass
@@ -218,6 +225,7 @@ def init_new_deal(match: MatchState, rng: random.Random) -> DealState:
         finished=False,
         forced_combo_cards_by_seat=[None for _ in range(num_players)],
         forced_combo_name_by_seat=[None for _ in range(num_players)],
+        known_cards_by_seat=[[] for _ in range(num_players)],
     )
     return deal_state
 

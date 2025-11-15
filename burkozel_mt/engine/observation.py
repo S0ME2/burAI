@@ -70,12 +70,18 @@ def observe_deal_state(ds: DealState, match: MatchState, seat: int) -> Observati
 
     player = ds.players[seat]
 
+    known_cards: Optional[List[Card]] = None
+    if ds.known_cards_by_seat and len(ds.known_cards_by_seat) == ds.num_players:
+        known_cards = list(ds.known_cards_by_seat[seat])
+    if known_cards is None:
+        known_cards = []
+
     return Observation(
         seat=seat,
         num_players=ds.num_players,
         team_mode=ds.team_mode,
         hand=list(player.hand),
-        own_tricks=list(player.tricks),
+        own_tricks=known_cards,
         own_trick_count=player.trick_count,
         trump_suit=ds.trump_suit,
         face_up_trump=ds.face_up_trump,
@@ -87,4 +93,3 @@ def observe_deal_state(ds: DealState, match: MatchState, seat: int) -> Observati
         penalties=list(match.penalties),
         deal_finished=ds.finished,
     )
-
